@@ -224,6 +224,8 @@ class GPIO(_EventSource):
         self._pin_factory = pin_factory
         self._active = False
         self._closed = Event()
+        self._close_waiters = []
+        self._waiters_lock = RLock()
     def __enter__(self):
         if self._active or self._closed.is_set():
             raise RuntimeError("Session cannot be reused")
@@ -244,6 +246,11 @@ class GPIO(_EventSource):
             self._stack.close()
         finally:
             self._closed.set()
+            with self._waiters_lock:
+                waiters, self._close_waiters = self._close_waiters, []
+            for loop, future in waiters:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(Button._finish, future, True)
     def run(self, timeout=None):
         return self._closed.wait(timeout)
     def __exit__(self, *exc):
