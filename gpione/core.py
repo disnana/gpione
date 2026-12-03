@@ -170,6 +170,12 @@ class Button(_EventSource):
         finally:
             self._raw.close()
 
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
     def __enter__(self):
         return self
 
@@ -212,6 +218,11 @@ class LED:
                     self.off()
                 finally:
                     self._raw.close()
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
     def __enter__(self):
         return self
     def __exit__(self, *exc):
@@ -253,6 +264,11 @@ class GPIO(_EventSource):
                     loop.call_soon_threadsafe(Button._finish, future, True)
     def run(self, timeout=None):
         return self._closed.wait(timeout)
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
     def __exit__(self, *exc):
         self.close()
     async def __aenter__(self):

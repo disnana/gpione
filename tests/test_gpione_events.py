@@ -74,7 +74,7 @@ class EventBusBehaviourTests(unittest.TestCase):
             bus.close()
 
     def test_overload_counts_dropped_events(self):
-        bus = EventBus(self, capacity=1)
+        bus = EventBus(self, capacity=1, overflow="drop_new")
         release = threading.Event()
         started = threading.Event()
         def slow(event):
@@ -130,5 +130,63 @@ class AwaitableResultTests(unittest.TestCase):
             bus.emit("e")
             self.assertTrue(done.wait(2))
             self.assertIs(loops[0], loops[1])
+        finally:
+            bus.close()
+
+
+class OverflowPolicyTests(unittest.TestCase):
+    def test_drop_oldest_keeps_newest_event(self):
+        bus = EventBus(self, capacity=1)
+        release = threading.Event()
+        started = threading.Event()
+        seen = []
+        done = threading.Event()
+        def handler(event):
+            seen.append(event.data["n"])
+            if event.data["n"] == 0:
+                started.set()
+                release.wait(2)
+            if event.data["n"] == 2:
+                done.set()
+        try:
+            bus.on("e", handler)
+            bus.emit("e", n=0)
+            self.assertTrue(started.wait(2))
+            bus.emit("e", n=1)
+            with self.assertLogs("gpione.events", "WARNING"):
+                self.assertTrue(bus.emit("e", n=2))  # evicts n=1
+            release.set()
+            self.assertTrue(done.wait(2))
+            self.assertEqual(seen, [0, 2])
+            self.assertEqual(bus.dropped, 1)
+        finally:
+            release.set()
+            bus.close()
+
+    def test_invalid_policy(self):
+        with self.assertRaises(ValueError):
+            EventBus(self, overflow="nope")
+
+    def test_async_task_limit(self):
+        bus = EventBus(self, max_async_tasks=1)
+        async def main():
+            gate = asyncio.Event()
+            ran = []
+            async def handler(event):
+                ran.append(event.data["n"])
+                await gate.wait()
+            bus.on("e", handler)
+            bus.emit("e", n=1)
+            bus.emit("e", n=2)
+            for _ in range(100):
+                await asyncio.sleep(0.01)
+                if bus.dropped:
+                    break
+            gate.set()
+            await asyncio.sleep(0.05)
+            return ran
+        try:
+            self.assertEqual(asyncio.run(main()), [1])
+            self.assertEqual(bus.dropped, 1)
         finally:
             bus.close()

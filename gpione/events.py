@@ -4,7 +4,7 @@ import inspect
 import logging
 import time
 from dataclasses import dataclass
-from queue import Queue, Full
+from queue import Queue, Full, Empty
 from threading import RLock, Thread, current_thread
 from types import MappingProxyType
 
@@ -17,8 +17,14 @@ class GPIOEvent:
     data: object
 
 class EventBus:
-    def __init__(self, source, capacity=256):
+    def __init__(self, source, capacity=256, *, overflow="drop_oldest", max_async_tasks=64):
+        if overflow not in ("drop_oldest", "drop_new"):
+            raise ValueError("overflow must be 'drop_oldest' or 'drop_new'")
         self.source = source
+        self._overflow = overflow
+        self._max_async_tasks = max_async_tasks
+        self._async_tasks = 0
+        self._warned = False
         self._lock = RLock()
         self._handlers = {}
         self._queue = Queue(capacity)
@@ -64,7 +70,19 @@ class EventBus:
                 self._queue.put_nowait((event, handlers))
             except Full:
                 self.dropped += 1
-                return False
+                if not self._warned:
+                    self._warned = True
+                    logging.getLogger(__name__).warning(
+                        "GPIO event queue full; dropping events (policy: %s). "
+                        "A handler is too slow.", self._overflow)
+                if self._overflow == "drop_new":
+                    return False
+                # drop_oldest: keep the newest state so handlers converge on it
+                try:
+                    self._queue.get_nowait()
+                    self._queue.put_nowait((event, handlers))
+                except (Empty, Full):
+                    return False
             self._handlers[name] = [(fn, once, loop) for fn, once, loop in handlers if not once]
             if self._thread is None:
                 self._thread = Thread(target=self._dispatch, daemon=True, name="gpione-events")
@@ -108,10 +126,16 @@ class EventBus:
         with self._lock:
             if self._closed:
                 return
+        if self._async_tasks >= self._max_async_tasks:
+            self.dropped += 1
+            return
+        self._async_tasks += 1
         task = loop.create_task(fn(event))
         task.add_done_callback(self._task_done)
 
     def _task_done(self, task):
+        with self._lock:
+            self._async_tasks -= 1
         if not task.cancelled() and task.exception() is not None:
             with self._lock:
                 self.errors += 1
