@@ -3,17 +3,16 @@ import asyncio
 import os
 from pathlib import Path
 import unittest
-from gpiozero.pins.lgpio import LGPIOFactory
 from gpione import GPIO
 
-class SimFactory(LGPIOFactory):
-    def _get_revision(self):
-        # Only board metadata is simulated here. All GPIO I/O uses lgpio.
-        return 0xa02082
 
 @unittest.skipUnless(os.environ.get("GPIONE_SIM_CHIP"), "requires gpio-sim")
 class KernelTests(unittest.IsolatedAsyncioTestCase):
     async def test_edges_and_output(self):
+        from gpiozero.pins.lgpio import LGPIOFactory
+        class SimFactory(LGPIOFactory):
+            def _get_revision(self):
+                return 0xa02082
         factory = SimFactory(chip=int(os.environ["GPIONE_SIM_CHIP"]))
         base = Path(os.environ["GPIONE_SIM_SYSFS"])
         pull = base / "sim_gpio17" / "pull"
