@@ -1,3 +1,4 @@
+import asyncio
 from .core import GPIO as SyncGPIO, Button as SyncButton
 
 class Button(SyncButton):
@@ -9,3 +10,5 @@ class Button(SyncButton):
 class GPIO(SyncGPIO):
     def Button(self, pin, **kwargs):
         return self._register(Button, pin, **kwargs)
+    async def run(self):
+        await asyncio.Future()
