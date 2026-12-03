@@ -1,0 +1,29 @@
+name: GPIOOne Linux kernel integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gpio-sim:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y swig liblgpio-dev || sudo apt-get install -y swig
+          python -m pip install -e . lgpio
+      - name: Kernel capability
+        run: |
+          uname -a
+          if ! sudo modprobe gpio-sim; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe gpio-sim
+          fi
+      - name: Run kernel integration tests
+        run: sudo "$(command -v bash)" scripts/gpione-gpio-sim.sh "$(command -v python)"
