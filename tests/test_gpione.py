@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import unittest
+import unittest.mock
 from gpiozero.pins.mock import MockFactory
 from gpione import GPIO, Button, LED
 
@@ -65,3 +66,40 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
             button.close()
             with self.assertRaises(RuntimeError):
                 await task
+
+
+class CalibrationErrorTests(unittest.TestCase):
+    def test_missing_profile_explains_options(self):
+        import os, tempfile
+        from gpione import Button, CalibrationRequired
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                with self.assertRaises(CalibrationRequired) as cm:
+                    Button(15)
+            finally:
+                if old is None:
+                    del os.environ["XDG_CONFIG_HOME"]
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old
+        self.assertIn('active="low"', str(cm.exception))
+
+    def test_pin_in_use_is_reported_clearly(self):
+        from gpiozero import Button as Raw
+        from gpiozero.pins.mock import MockFactory
+        from gpione import calibrate, CalibrationRequired
+        factory = MockFactory()
+        with Raw(15, pin_factory=factory):
+            with unittest.mock.patch("builtins.input", return_value=""):
+                with self.assertRaises(CalibrationRequired) as cm:
+                    calibrate(15, pin_factory=factory)
+        self.assertIn("already in use", str(cm.exception))
+
+    def test_no_terminal_is_reported_clearly(self):
+        from gpiozero.pins.mock import MockFactory
+        from gpione import calibrate, CalibrationRequired
+        with unittest.mock.patch("builtins.input", side_effect=EOFError):
+            with self.assertRaises(CalibrationRequired) as cm:
+                calibrate(15, pin_factory=MockFactory())
+        self.assertIn("No interactive terminal", str(cm.exception))
