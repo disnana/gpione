@@ -6,6 +6,20 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Condition, Event, RLock
 from gpiozero import Button as RawButton, LED as RawLED
+from .events import EventBus
+
+class _EventSource:
+    def on(self, name, handler=None):
+        return self._bus.on(name, handler)
+    def once(self, name, handler=None):
+        return self._bus.once(name, handler)
+    def off(self, name, handler):
+        self._bus.off(name, handler)
+    def emit(self, name, **data):
+        return self._bus.emit(name, **data)
+    @property
+    def dropped_events(self):
+        return self._bus.dropped
 
 class CalibrationRequired(RuntimeError):
     pass
@@ -45,7 +59,7 @@ def calibrate(pin, *, pin_factory=None):
     tmp.replace(path)
     return active
 
-class Button:
+class Button(_EventSource):
     def __init__(self, pin, *, active="auto", debounce=0.02, pin_factory=None):
         if active == "auto":
             if pin_factory is not None:
@@ -57,6 +71,7 @@ class Button:
         if active not in ("high", "low"):
             raise ValueError("active must be high, low or auto")
         self.pin = pin
+        self._bus = EventBus(self)
         self._condition = Condition()
         self._closed = False
         self._waiters = []
@@ -81,12 +96,18 @@ class Button:
         with self._condition:
             if self._closed:
                 return
-            self._state = bool(self._raw.is_pressed)
+            state = bool(self._raw.is_pressed)
+            if state == self._state:
+                return
+            self._state = state
             self._condition.notify_all()
             for target, loop, future in tuple(self._waiters):
                 if target == self._state:
                     self._waiters.remove((target, loop, future))
-                    loop.call_soon_threadsafe(self._finish, future, True)
+                    if not loop.is_closed():
+                        loop.call_soon_threadsafe(self._finish, future, True)
+            self.emit("press" if state else "release", value=int(state))
+            self.emit("change", value=int(state))
 
     @staticmethod
     def _finish(future, result):
@@ -141,9 +162,13 @@ class Button:
             self._closed = True
             self._condition.notify_all()
             for _, loop, future in self._waiters:
-                loop.call_soon_threadsafe(self._finish, future, None)
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(self._finish, future, None)
             self._waiters.clear()
-        self._raw.close()
+        try:
+            self._bus.close()
+        finally:
+            self._raw.close()
 
     def __enter__(self):
         return self
@@ -192,8 +217,9 @@ class LED:
     def __exit__(self, *exc):
         self.close()
 
-class GPIO:
+class GPIO(_EventSource):
     def __init__(self, *, pin_factory=None):
+        self._bus = EventBus(self)
         self._stack = ExitStack()
         self._pin_factory = pin_factory
         self._active = False
@@ -214,9 +240,12 @@ class GPIO:
     def close(self):
         self._active = False
         try:
+            self._bus.close()
             self._stack.close()
         finally:
             self._closed.set()
+    def run(self, timeout=None):
+        return self._closed.wait(timeout)
     def __exit__(self, *exc):
         self.close()
     async def __aenter__(self):
