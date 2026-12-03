@@ -27,15 +27,20 @@ class EventBus:
         self._sequence = 0
         self.dropped = 0
         self.errors = 0
+        self._loop = None
 
     def on(self, name, handler=None, *, once=False):
         def register(fn):
             if not callable(fn):
                 raise TypeError("handler must be callable")
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
             with self._lock:
                 if self._closed:
                     raise RuntimeError("Event bus closed")
-                self._handlers.setdefault(name, []).append((fn, once))
+                self._handlers.setdefault(name, []).append((fn, once, loop))
             return fn
         return register if handler is None else register(handler)
 
@@ -44,7 +49,7 @@ class EventBus:
 
     def off(self, name, handler):
         with self._lock:
-            self._handlers[name] = [(fn, once) for fn, once in self._handlers.get(name, []) if fn is not handler]
+            self._handlers[name] = [(fn, once, loop) for fn, once, loop in self._handlers.get(name, []) if fn is not handler]
 
     def emit(self, name, **data):
         with self._lock:
@@ -60,7 +65,7 @@ class EventBus:
             except Full:
                 self.dropped += 1
                 return False
-            self._handlers[name] = [(fn, once) for fn, once in handlers if not once]
+            self._handlers[name] = [(fn, once, loop) for fn, once, loop in handlers if not once]
             if self._thread is None:
                 self._thread = Thread(target=self._dispatch, daemon=True, name="gpione-events")
                 self._thread.start()
@@ -72,18 +77,35 @@ class EventBus:
             if item is None:
                 return
             event, handlers = item
-            for fn, _ in handlers:
+            for fn, _, loop in handlers:
                 with self._lock:
                     if self._closed:
                         return
                 try:
-                    result = fn(event)
-                    if inspect.isawaitable(result):
-                        asyncio.run(self._await_result(result))
+                    if loop is not None and inspect.iscoroutinefunction(fn):
+                        if not loop.is_closed():
+                            loop.call_soon_threadsafe(self._schedule, loop, fn, event)
+                    else:
+                        result = fn(event)
+                        if inspect.isawaitable(result):
+                            asyncio.run(self._await_result(result))
                 except Exception:
                     with self._lock:
                         self.errors += 1
                     logging.getLogger(__name__).exception("GPIO event handler failed")
+
+    def _schedule(self, loop, fn, event):
+        with self._lock:
+            if self._closed:
+                return
+        task = loop.create_task(fn(event))
+        task.add_done_callback(self._task_done)
+
+    def _task_done(self, task):
+        if not task.cancelled() and task.exception() is not None:
+            with self._lock:
+                self.errors += 1
+            logging.getLogger(__name__).error('Async GPIO handler failed: %s', task.exception())
 
     @staticmethod
     async def _await_result(result):
