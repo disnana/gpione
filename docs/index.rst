@@ -5,7 +5,7 @@
 ..
 .. SPDX-License-Identifier: BSD-3-Clause
 
-.. include:: ../README.rst
+.. include:: ../UPSTREAM_gpiozero.rst
 
 Table of Contents
 =================

@@ -24,3 +24,6 @@ coverage
 dist/
 build/
 *.egg-info/
+node_modules/
+docs/ja/.vitepress/cache/
+docs/ja/.vitepress/dist/
