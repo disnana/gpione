@@ -12,10 +12,18 @@ import sys
 import argparse
 
 # Remove the try clause when 3.7 support is no longer trivial
-try:
-    from importlib_metadata import version
-except ImportError:
-    from importlib.metadata import version
+from importlib.metadata import version, PackageNotFoundError
+
+
+def _package_version():
+    # The distribution is published as "gpione" (bundling gpiozero); fall back
+    # to the upstream name for installs of plain gpiozero.
+    for name in ('gpione', 'gpiozero'):
+        try:
+            return version(name)
+        except PackageNotFoundError:
+            continue
+    return 'unknown'
 
 
 class CliTool:
@@ -33,7 +41,7 @@ class CliTool:
         self.parser.add_argument(
             '--version',
             action='version',
-            version=version('gpiozero'))
+            version=_package_version())
 
     def get_formatter(self):
         return self.parser._get_formatter()
