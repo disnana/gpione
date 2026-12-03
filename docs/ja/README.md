@@ -4,6 +4,10 @@ From Zero to One.
 
 GPIOOne は gpiozero を基盤に、シンプルで直感的かつ高機能な GPIO 制御を目指します。現在は開発中のプロトタイプです。
 
+- [インストール](install.md)
+- [イベント駆動 API](events.md)
+- [Linux仮想GPIO CI](kernel-ci.md)
+- [トラブルシューティング](troubleshooting.md)
 - [使い方と API](usage.md)
 - [設計思想と性能方針](design.md)
 - [英語版](../../GPIONE.md)
