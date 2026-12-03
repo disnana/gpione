@@ -72,15 +72,23 @@ class EventBus:
             return True
 
     def _dispatch(self):
+        worker_loop = None  # created lazily, reused for awaitable results
+        try:
+            worker_loop = self._dispatch_loop(worker_loop)
+        finally:
+            if worker_loop is not None:
+                worker_loop.close()
+
+    def _dispatch_loop(self, worker_loop):
         while True:
             item = self._queue.get()
             if item is None:
-                return
+                return worker_loop
             event, handlers = item
             for fn, _, loop in handlers:
                 with self._lock:
                     if self._closed:
-                        return
+                        return worker_loop
                 try:
                     if loop is not None and inspect.iscoroutinefunction(fn):
                         if not loop.is_closed():
@@ -88,7 +96,9 @@ class EventBus:
                     else:
                         result = fn(event)
                         if inspect.isawaitable(result):
-                            asyncio.run(self._await_result(result))
+                            if worker_loop is None:
+                                worker_loop = asyncio.new_event_loop()
+                            worker_loop.run_until_complete(self._await_result(result))
                 except Exception:
                     with self._lock:
                         self.errors += 1

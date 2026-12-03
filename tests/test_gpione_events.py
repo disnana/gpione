@@ -113,3 +113,22 @@ class EventBusBehaviourTests(unittest.TestCase):
             asyncio.get_running_loop().call_later(0.05, gpio.close)
             return await asyncio.wait_for(gpio.run(), 2)
         self.assertTrue(asyncio.run(main()))
+
+
+class AwaitableResultTests(unittest.TestCase):
+    def test_sync_handler_returning_awaitable_reuses_one_loop(self):
+        bus = EventBus(self)
+        loops = []
+        done = threading.Event()
+        async def work():
+            loops.append(asyncio.get_running_loop())
+            if len(loops) == 2:
+                done.set()
+        try:
+            bus.on("e", lambda event: work())
+            bus.emit("e")
+            bus.emit("e")
+            self.assertTrue(done.wait(2))
+            self.assertIs(loops[0], loops[1])
+        finally:
+            bus.close()
