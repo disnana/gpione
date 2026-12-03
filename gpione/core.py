@@ -5,7 +5,7 @@ import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Condition, Event, RLock
-from gpiozero import Button as RawButton, LED as RawLED
+from gpiozero import Button as RawButton, LED as RawLED, GPIOPinInUse
 from .events import EventBus
 
 class _EventSource:
@@ -28,8 +28,26 @@ def _profile(pin):
     root = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     return root / "gpione" / ("gpio-" + str(int(pin)) + ".json")
 
+_HINT = ("Press the button during calibration (python -m gpione calibrate {pin}), "
+         "or pass active=\"low\" (wired to GND) / active=\"high\" (wired to 3.3V) explicitly.")
+
 def calibrate(pin, *, pin_factory=None):
-    """Interactive calibration for a normally-open button wired to GND or 3.3V."""
+    """Interactive calibration for a normally-open button wired to GND or 3.3V.
+
+    Needs one human press. If the pin is already in use or no terminal is
+    available, raise CalibrationRequired asking for a press or an explicit
+    ``active`` instead of failing with a low-level error.
+    """
+    try:
+        return _calibrate(pin, pin_factory)
+    except GPIOPinInUse as exc:
+        raise CalibrationRequired("GPIO%s is already in use, so it cannot be probed. %s"
+                                  % (pin, _HINT.format(pin=pin))) from exc
+    except EOFError as exc:
+        raise CalibrationRequired("No interactive terminal for calibration. "
+                                  + _HINT.format(pin=pin)) from exc
+
+def _calibrate(pin, pin_factory):
     input("Press and HOLD the button, then press Enter: ")
     readings = []
     for pull in (True, False):
@@ -67,7 +85,7 @@ class Button(_EventSource):
             try:
                 active = json.loads(_profile(pin).read_text())["active"]
             except (OSError, ValueError, KeyError) as exc:
-                raise CalibrationRequired("Run python -m gpione calibrate " + str(pin)) from exc
+                raise CalibrationRequired("No calibration for GPIO%s. %s" % (pin, _HINT.format(pin=pin))) from exc
         if active not in ("high", "low"):
             raise ValueError("active must be high, low or auto")
         self.pin = pin
