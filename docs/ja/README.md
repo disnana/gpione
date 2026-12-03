@@ -12,6 +12,6 @@ GPIOOne は gpiozero を基盤に、シンプルで直感的かつ高機能な G
 - [トラブルシューティング](troubleshooting.md)
 - [使い方と API](usage.md)
 - [設計思想と性能方針](design.md)
-- [英語版](../../GPIONE.md)
+- [English README](../../README.en.md)
 
 既存の gpiozero のドキュメントとライセンスは維持します。日本語と英語を同じ変更単位で更新する方針です。

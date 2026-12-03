@@ -1,0 +1,13 @@
+{
+  "name": "gpione-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vitepress dev docs/ja",
+    "docs:build": "vitepress build docs/ja",
+    "docs:preview": "vitepress preview docs/ja"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3"
+  }
+}
